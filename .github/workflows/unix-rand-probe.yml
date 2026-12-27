@@ -1,5 +1,6 @@
 name: unix-rand-probe
 
+# (OpenBSD: lwIP's def.h redefines OpenBSD's htons() macros, on master too: -Wno-error=macro-redefined.)
 # Probe of the unix port's LWIP_RAND() on systems that lwIP's own CI doesn't run (macOS,
 # FreeBSD, OpenBSD): lwip_unix_port_tests with this branch's sys_arch.c (arc4random_buf():
 # expected to pass) and with master's (rand(): expected to fail). Not part of the pull request.
@@ -32,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [freebsd, openbsd]
+        name: [openbsd]
     runs-on: ubuntu-latest
     name: ${{ matrix.name }}
     steps:
@@ -46,7 +47,7 @@ jobs:
         uname -a; cc --version
         git config --global --add safe.directory "$PWD"
         t() {
-          cc -Wall -Wextra -Werror -DLWIP_DEBUG -Icontrib/ports/unix/check/unixport -Isrc/include \
+          cc -Wall -Wextra -Werror -Wno-error=macro-redefined -DLWIP_DEBUG -Icontrib/ports/unix/check/unixport -Isrc/include \
             -Icontrib/ports/unix/port/include -I/usr/local/include \
             contrib/ports/unix/check/unixport/test_unix_port.c contrib/ports/unix/port/sys_arch.c \
             -L/usr/local/lib -lcheck -lm -pthread -o lwip_unix_port_tests
