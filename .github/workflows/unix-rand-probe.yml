@@ -1,0 +1,73 @@
+name: unix-rand-probe
+
+# Probe of the unix port's LWIP_RAND() on systems that lwIP's own CI doesn't run (macOS,
+# FreeBSD, OpenBSD): lwip_unix_port_tests with this branch's sys_arch.c (arc4random_buf():
+# expected to pass) and with master's (rand(): expected to fail). Not part of the pull request.
+
+on:
+  push:
+    branches: [ci-probe/unix-port-rand]
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Install check
+      run: brew install check
+    - name: Port tests (make -C contrib/ports/unix/check), this branch, then master's sys_arch.c
+      run: |
+        export CPATH="$(brew --prefix)/include" LIBRARY_PATH="$(brew --prefix)/lib"
+        uname -a; cc --version
+        make -C contrib/ports/unix/check lwip_unix_port_tests
+        nm contrib/ports/unix/check/unix_sys_arch.o | grep -E 'arc4random|getrandom|_rand$' || true
+        ./contrib/ports/unix/check/lwip_unix_port_tests
+        git show origin/master:contrib/ports/unix/port/sys_arch.c > contrib/ports/unix/port/sys_arch.c
+        make -C contrib/ports/unix/check lwip_unix_port_tests
+        if ./contrib/ports/unix/check/lwip_unix_port_tests; then echo "UNEXPECTED: passed with rand()"; exit 1; else echo "failed with rand(), as expected"; fi
+
+  bsd:
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [freebsd, openbsd]
+    runs-on: ubuntu-latest
+    name: ${{ matrix.name }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Write the test script
+      run: |
+        cat > probe.sh <<'SH'
+        set -e
+        uname -a; cc --version
+        git config --global --add safe.directory "$PWD"
+        t() {
+          cc -Wall -Wextra -Werror -DLWIP_DEBUG -Icontrib/ports/unix/check/unixport -Isrc/include \
+            -Icontrib/ports/unix/port/include -I/usr/local/include \
+            contrib/ports/unix/check/unixport/test_unix_port.c contrib/ports/unix/port/sys_arch.c \
+            -L/usr/local/lib -lcheck -lm -pthread -o lwip_unix_port_tests
+          nm lwip_unix_port_tests | grep -E 'arc4random|getrandom| rand$' || true
+          ./lwip_unix_port_tests
+        }
+        t
+        git show origin/master:contrib/ports/unix/port/sys_arch.c > contrib/ports/unix/port/sys_arch.c
+        if t; then echo "UNEXPECTED: passed with rand()"; exit 1; else echo "failed with rand(), as expected"; fi
+        SH
+    - name: FreeBSD
+      if: matrix.name == 'freebsd'
+      uses: vmactions/freebsd-vm@v1
+      with:
+        usesh: true
+        prepare: pkg install -y check git
+        run: sh probe.sh
+    - name: OpenBSD
+      if: matrix.name == 'openbsd'
+      uses: vmactions/openbsd-vm@v1
+      with:
+        usesh: true
+        prepare: pkg_add check git
+        run: sh probe.sh
